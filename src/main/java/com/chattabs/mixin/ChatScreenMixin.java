@@ -5,7 +5,11 @@ import com.chattabs.ClientCommandRunner;
 import com.chattabs.tab.SendCommandRouter;
 import net.minecraft.client.Minecraft;
 import com.chattabs.tab.TabManager;
+import com.chattabs.ui.ChatBoxLayout;
+import com.chattabs.ui.ChatLayoutMath;
 import com.chattabs.ui.TabBar;
+import net.minecraft.client.gui.ActiveTextCollector;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -79,6 +83,16 @@ public abstract class ChatScreenMixin extends Screen {
             ChatFocusHelper.refocusImmediate();
             cir.setReturnValue(true);
         }
+    }
+
+    // Chat text is drawn translated by the chat offset, but vanilla looks up clicked links at the
+    // untranslated spot. Moving the lookup point by the same offset makes links clickable where they appear.
+    @WrapOperation(method = "mouseClicked", at = @At(value = "NEW",
+            target = "(Lnet/minecraft/client/gui/Font;II)Lnet/minecraft/client/gui/ActiveTextCollector$ClickableStyleFinder;"))
+    private ActiveTextCollector.ClickableStyleFinder chattabs$shiftClickLookup(Font font, int x, int y,
+            Operation<ActiveTextCollector.ClickableStyleFinder> original) {
+        ChatBoxLayout.Offset offset = ChatLayoutMath.currentChatOffset(this.width, this.height);
+        return original.call(font, x - offset.x(), y - offset.y());
     }
 
     @Inject(method = "moveInHistory", at = @At("TAIL"))

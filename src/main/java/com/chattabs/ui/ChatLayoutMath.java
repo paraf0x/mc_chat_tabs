@@ -4,15 +4,8 @@ import com.chattabs.ChatTabsConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.ChatComponent;
 
+/** Reads the vanilla chat size from the options. The placement math lives in {@link ChatBoxLayout} and {@link PeekLayout}. */
 public final class ChatLayoutMath {
-    public static final int CHAT_BASE_X = 4;
-    public static final int CHAT_BOTTOM_MARGIN = 40;
-    public static final int AUTO_PEEK_BOTTOM_MARGIN = 54;
-
-    public static final int PEEK_PADDING = 4;
-    public static final int PEEK_LINE_HEIGHT = 9;
-    public static final int PEEK_HEADER_GAP = 2;
-
     private ChatLayoutMath() {
     }
 
@@ -21,41 +14,26 @@ public final class ChatLayoutMath {
         return (int) (ChatComponent.getWidth(client.options.chatWidth().get()) * scale);
     }
 
+    /** Height of the open chat (chat screen showing). */
     public static int getChatHeight(Minecraft client) {
         double scale = Math.max(client.options.chatScale().get(), 0.1);
         return (int) (ChatComponent.getHeight(client.options.chatHeightFocused().get()) * scale);
     }
 
-    public static int getVanillaChatY(int screenHeight, int chatHeight) {
-        return screenHeight - CHAT_BOTTOM_MARGIN - chatHeight;
+    /** Height of the closed chat (HUD only, fewer lines). */
+    public static int getChatHeightUnfocused(Minecraft client) {
+        double scale = Math.max(client.options.chatScale().get(), 0.1);
+        return (int) (ChatComponent.getHeight(client.options.chatHeightUnfocused().get()) * scale);
     }
 
-    public static int getConfiguredChatX(ChatTabsConfig config) {
-        return CHAT_BASE_X + config.getChatOffsetX();
-    }
-
-    public static int getConfiguredChatY(ChatTabsConfig config, int screenHeight, int chatHeight) {
-        return getVanillaChatY(screenHeight, chatHeight) + config.getChatOffsetY();
-    }
-
-    public static int getChatRenderOffsetX(ChatTabsConfig config) {
-        return config.getChatOffsetX();
-    }
-
-    public static int getChatRenderOffsetY(ChatTabsConfig config) {
-        return config.getChatOffsetY();
-    }
-
-    public static int getAutoPeekX() {
-        return CHAT_BASE_X;
-    }
-
-    public static int getAutoPeekY(int screenHeight, int peekHeight) {
-        return screenHeight - AUTO_PEEK_BOTTOM_MARGIN - peekHeight;
-    }
-
-    public static int computePeekHeight(int peekLines) {
-        int lines = Math.max(1, peekLines);
-        return PEEK_PADDING * 2 + PEEK_HEADER_GAP + PEEK_LINE_HEIGHT * (lines + 1);
+    /** The saved chat offset, clamped so the open chat stays on screen. Zero when the user never moved it. */
+    public static ChatBoxLayout.Offset currentChatOffset(int screenW, int screenH) {
+        ChatTabsConfig config = ChatTabsConfig.getInstance();
+        if (!config.hasChatOffset()) {
+            return new ChatBoxLayout.Offset(0, 0);
+        }
+        Minecraft client = Minecraft.getInstance();
+        return ChatBoxLayout.clamp(config.getChatOffsetX(), config.getChatOffsetY(),
+                getChatWidth(client), getChatHeight(client), screenW, screenH);
     }
 }

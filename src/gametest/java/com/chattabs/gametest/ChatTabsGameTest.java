@@ -15,6 +15,11 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.sounds.SoundEventListener;
+import com.chattabs.ui.ChatBoxLayout;
+import com.chattabs.ui.ChatLayoutMath;
+import com.chattabs.ui.GlobalPeekOverlay;
+import com.chattabs.ui.PeekLayout;
+import com.chattabs.ui.PeekPositionScreen;
 import com.chattabs.ui.TabBar;
 import com.chattabs.ui.settings.ChatTabsSettingsScreen;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
@@ -56,6 +61,14 @@ public class ChatTabsGameTest implements FabricClientGameTest {
             ctx.runOnClient(mc -> tabs.applyProfile(PROFILE));
             ctx.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(true));
 
+            if (System.getenv("CHATTABS_ONLY_LAYOUT") != null) {
+                layoutEditor();
+                if (!failures.isEmpty()) {
+                    throw new AssertionError(failures.size() + " check(s) failed:\n  " + String.join("\n  ", failures));
+                }
+                return;
+            }
+
             routing();
             hudShowsOnlyActiveTab();
             liveFilterAndUnread();
@@ -71,6 +84,7 @@ public class ChatTabsGameTest implements FabricClientGameTest {
             systemTab();
             envelopeDms();
             settingsScreen();
+            layoutEditor();
             showcase();
 
             // Stay in Local and leave the world: the JOIN on reopen re-applies the profile.
@@ -383,6 +397,165 @@ public class ChatTabsGameTest implements FabricClientGameTest {
             mc.resizeGui();
         });
         ctx.waitTicks(2);
+    }
+
+    /**
+     * Layout editor: drag and resize both boxes, close, and compare the HUD rectangles with what the
+     * editor showed. Runs at GUI scale 2 and 4 on a 720p window; screenshots go to the run directory.
+     */
+    private void layoutEditor() {
+        ChatTabsConfig cfg = ChatTabsConfig.getInstance();
+        ServerProfile peekProfile = new ServerProfile("layout", "", ">", List.of(
+                new ChannelDefinition("global", "Global", "[G]", "me joined-global", true, true, false, false),
+                new ChannelDefinition("local", "Local", "[L]", "me joined-local", true, false)));
+        ctx.runOnClient(mc -> tabs.applyProfile(peekProfile));
+        clickTab("local");
+        for (int scale : new int[] {2, 4}) {
+            String tag = "layout-gui" + scale;
+            ctx.getInput().resizeWindow(1280, 720);
+            ctx.runOnClient(mc -> {
+                mc.options.guiScale().set(scale);
+                mc.resizeGui();
+                cfg.resetPeekPosition();
+                cfg.resetChatOffset();
+                cfg.setGlobalPeekLines(4);
+                mc.gui.hud.getChat().clearMessages(true);
+            });
+            ctx.waitTicks(2);
+            double s = ctx.computeOnClient(mc -> mc.getWindow().getGuiScale());
+            int sw = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
+            int sh = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
+            for (int i = 1; i <= 8; i++) {
+                incoming("[G] Bob > global message number " + i + " with enough words to wrap across the box width at small sizes");
+            }
+            incoming("[L] Bob > local message");
+
+            // Default look before any edit.
+            shot(tag + "-0-default");
+
+            ctx.setScreen(PeekPositionScreen::new);
+            ctx.waitForScreen(PeekPositionScreen.class);
+            ctx.waitTicks(2);
+            shot(tag + "-1-editor-default");
+
+            PeekLayout.Rect p0 = editor().peekRect();
+            // Move the peek to the top right.
+            dragGui(s, p0.x() + p0.w() / 2, p0.y() + 12, sw - p0.w() / 2 - 20, 40);
+            // Resize by the corner: wider by -20 and two lines taller.
+            PeekLayout.Rect p1 = editor().peekRect();
+            dragGui(s, p1.x() + p1.w() - 3, p1.y() + p1.h() - 3, p1.x() + p1.w() - 23, p1.y() + p1.h() - 3 + 18);
+            PeekLayout.Rect p2 = editor().peekRect();
+            check(tag + ": corner drag changed width", p2.w(), p1.w() - 20);
+            check(tag + ": corner drag added two lines", (p2.h() - p1.h()) / PeekLayout.LINE_HEIGHT, 2);
+            // Move the chat 30 right and 10 up.
+            PeekLayout.Rect c0 = editor().chatRect();
+            dragGui(s, c0.x() + 20, c0.y() + c0.h() / 2, c0.x() + 50, c0.y() + c0.h() / 2 - 10);
+            PeekLayout.Rect c1 = editor().chatRect();
+            check(tag + ": chat moved right", c1.x() - c0.x(), 30);
+            check(tag + ": chat moved up", c1.y() - c0.y(), -10);
+            shot(tag + "-2-editor-edited");
+
+            ctx.runOnClient(mc -> mc.gui.screen().onClose());
+            ctx.waitTicks(2);
+            check(tag + ": editor closed", ctx.computeOnClient(mc -> mc.gui.screen() == null), true);
+
+            // The HUD rectangle equals the editor rectangle.
+            int chatW = ctx.computeOnClient(mc -> ChatLayoutMath.getChatWidth(mc));
+            PeekLayout.Rect hud = GlobalPeekOverlay.resolveRect(cfg, chatW, sw, sh);
+            check(tag + ": peek HUD rect == editor rect", hud, p2);
+            int chatLeft = ChatBoxLayout.left(cfg.getChatOffsetX());
+            int chatBottom = ChatBoxLayout.bottom(sh, cfg.getChatOffsetY());
+            check(tag + ": chat left == editor", chatLeft, c1.x());
+            check(tag + ": chat bottom == editor", chatBottom, c1.y() + c1.h());
+            check(tag + ": lines saved", cfg.getGlobalPeekLines(), 6);
+
+            // A fresh line so the peek has not faded, then look at the HUD with chat closed and open.
+            incoming("[G] Bob > fresh global line for the screenshot");
+            shot(tag + "-3-hud-closed");
+            ctx.setScreen(() -> new ChatScreen("", false));
+            ctx.waitForScreen(ChatScreen.class);
+            incoming("[G] Bob > fresh global line for the open chat");
+            shot(tag + "-4-chat-open");
+
+            // Link click lands where the text is drawn, not where vanilla would have it.
+            clickLinkAtChat(tag, s, sh, chatLeft, chatBottom, true);
+            clickLinkAtChat(tag, s, sh, ChatBoxLayout.left(0), ChatBoxLayout.bottom(sh, 0), false);
+            ctx.setScreen(() -> null);
+
+            // A different window: anchored edges keep their distance.
+            if (scale == 2) {
+                PeekLayout.Placement placed = cfg.getPeekPlacement();
+                ctx.runOnClient(mc -> {
+                    mc.options.guiScale().set(4);
+                    mc.resizeGui();
+                });
+                ctx.waitTicks(2);
+                int sw4 = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
+                int sh4 = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
+                PeekLayout.Rect r4 = GlobalPeekOverlay.resolveRect(cfg, chatW, sw4, sh4);
+                check(tag + ": gui 4 keeps the right edge distance", sw4 - r4.x() - r4.w(), placed.offsetX());
+                check(tag + ": gui 4 keeps the top edge distance", r4.y(), placed.offsetY());
+            }
+
+            // R resets and persists.
+            ctx.setScreen(PeekPositionScreen::new);
+            ctx.waitForScreen(PeekPositionScreen.class);
+            ctx.getInput().pressKey(InputConstants.KEY_R);
+            ctx.waitTicks(2);
+            check(tag + ": R clears the peek placement", cfg.hasPeekPlacement(), false);
+            check(tag + ": R clears the chat offset", cfg.hasChatOffset(), false);
+            check(tag + ": R restores the default line count", cfg.getGlobalPeekLines(), ChatTabsConfig.DEFAULT_PEEK_LINES);
+            shot(tag + "-5-after-reset");
+            ctx.runOnClient(mc -> mc.gui.screen().onClose());
+            ctx.waitTicks(2);
+            check(tag + ": reset survives closing", cfg.hasPeekPlacement() || cfg.hasChatOffset(), false);
+        }
+        ctx.runOnClient(mc -> {
+            mc.options.guiScale().set(0);
+            mc.resizeGui();
+        });
+        ctx.getInput().resizeWindow(1280, 720);
+        ctx.waitTicks(2);
+        ctx.runOnClient(mc -> tabs.applyProfile(PROFILE));
+    }
+
+    private PeekPositionScreen editor() {
+        return ctx.computeOnClient(mc -> (PeekPositionScreen) mc.gui.screen());
+    }
+
+    /** Left drag in GUI coordinates. */
+    private void dragGui(double scale, int fromX, int fromY, int toX, int toY) {
+        ctx.getInput().setCursorPos(fromX * scale, fromY * scale);
+        ctx.waitTick();
+        ctx.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTick();
+        ctx.getInput().setCursorPos(toX * scale, toY * scale);
+        ctx.waitTick();
+        ctx.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTick();
+    }
+
+    /**
+     * Adds a clickable line, clicks the newest chat line at the given chat origin and reports whether
+     * the click ran. The line runs "/chattabs profile", which answers with a "ChatTabs profile:" line.
+     */
+    private void clickLinkAtChat(String tag, double scale, int sh, int left, int bottom, boolean expectHit) {
+        ctx.runOnClient(mc -> mc.gui.hud.getChat().clearMessages(true));
+        int before = allCount();
+        ctx.runOnClient(mc -> mc.gui.hud.getChat().addServerSystemMessage(
+                net.minecraft.network.chat.Component.literal("[L] Bob > CLICKLINK").withStyle(style -> style.withClickEvent(
+                        new net.minecraft.network.chat.ClickEvent.RunCommand("chattabs profile")))));
+        ctx.waitTicks(2);
+        int hitsBefore = (int) texts("all").stream().filter(t -> t.startsWith("ChatTabs profile:")).count();
+        int px = left + 24;
+        int py = bottom - 5;
+        ctx.getInput().setCursorPos(px * scale, py * scale);
+        ctx.waitTick();
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(3);
+        int hits = (int) texts("all").stream().filter(t -> t.startsWith("ChatTabs profile:")).count();
+        check(tag + ": link click " + (expectHit ? "hits at the drawn text" : "misses at the vanilla spot"),
+                hits > hitsBefore, expectHit);
     }
 
     /**

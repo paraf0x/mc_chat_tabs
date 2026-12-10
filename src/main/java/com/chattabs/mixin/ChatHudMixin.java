@@ -3,6 +3,7 @@ package com.chattabs.mixin;
 import com.chattabs.ChatHudAccessor;
 import com.chattabs.ChatTabsConfig;
 import com.chattabs.tab.TabManager;
+import com.chattabs.ui.ChatBoxLayout;
 import com.chattabs.ui.ChatLayoutMath;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -43,9 +44,9 @@ public abstract class ChatHudMixin implements ChatHudAccessor {
             at = @At("HEAD"))
     private void onRenderHead(GuiGraphicsExtractor graphics, Font font, int ticks, int mouseX, int mouseY,
                               ChatComponent.DisplayMode displayMode, boolean changeCursorOnInsertions, CallbackInfo ci) {
-        ChatTabsConfig config = ChatTabsConfig.getInstance();
-        int offsetX = ChatLayoutMath.getChatRenderOffsetX(config);
-        int offsetY = ChatLayoutMath.getChatRenderOffsetY(config);
+        ChatBoxLayout.Offset offset = chattabs$offset(graphics.guiWidth(), graphics.guiHeight());
+        int offsetX = offset.x();
+        int offsetY = offset.y();
         chattabs$offsetApplied = (offsetX != 0 || offsetY != 0);
         if (chattabs$offsetApplied) {
             graphics.pose().pushMatrix();
@@ -61,6 +62,12 @@ public abstract class ChatHudMixin implements ChatHudAccessor {
             graphics.pose().popMatrix();
             chattabs$offsetApplied = false;
         }
+    }
+
+    /** Saved chat offset, clamped the way the layout editor clamps it so the open chat stays on screen. */
+    @Unique
+    private static ChatBoxLayout.Offset chattabs$offset(int screenW, int screenH) {
+        return ChatLayoutMath.currentChatOffset(screenW, screenH);
     }
 
     @Inject(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V",

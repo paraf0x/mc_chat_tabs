@@ -20,10 +20,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class GlobalPeekOverlay {
-    private static final int PADDING = ChatLayoutMath.PEEK_PADDING;
-    private static final int LINE_HEIGHT = ChatLayoutMath.PEEK_LINE_HEIGHT;
-    private static final int HEADER_GAP = ChatLayoutMath.PEEK_HEADER_GAP;
-    private static final int BG_COLOR = 0x88000000;
+    private static final int PADDING = PeekLayout.PADDING;
+    private static final int LINE_HEIGHT = PeekLayout.LINE_HEIGHT;
+    private static final int HEADER_GAP = PeekLayout.HEADER_GAP;
     private static final int HEADER_COLOR = 0xFFAAAAAA;
     private static final int TEXT_COLOR = 0xFFFFFFFF;
     // Pattern: "Rank PlayerName > message" — name is the last word before " > "
@@ -79,57 +78,50 @@ public final class GlobalPeekOverlay {
         int textAlpha = (int) (opacity * 255);
         if (textAlpha <= 4) return;
 
-        int chatWidth;
-        if (config.hasPeekWidth()) {
-            chatWidth = config.getPeekWidth();
-        } else {
-            chatWidth = ChatLayoutMath.getChatWidth(client);
+        int screenW = context.guiWidth();
+        int screenH = context.guiHeight();
+        int chatWidth = ChatLayoutMath.getChatWidth(client);
+        if (config.migrateLegacyPeek(screenW, screenH, chatWidth)) {
+            config.save();
         }
-        int maxLines = Math.max(1, config.getGlobalPeekLines());
-        int textWidth = chatWidth - PADDING * 2;
+        PeekLayout.Rect rect = resolveRect(config, chatWidth, screenW, screenH);
+        List<Component> lines = buildLines(client.font, rect.w() - PADDING * 2, config.getGlobalPeekLines(), messages);
+        draw(context, client.font, rect, lines, alpha, textAlpha);
+    }
 
-        Font textRenderer = client.font;
-        List<Component> coloredMessages = new ArrayList<>();
-        int startIndex = Math.max(0, messages.size() - maxLines);
-        for (int i = startIndex; i < messages.size(); i++) {
-            coloredMessages.add(colorizeSender(messages.get(i).getString()));
+    /** The one rectangle both the HUD and the layout editor use. */
+    public static PeekLayout.Rect resolveRect(ChatTabsConfig config, int chatWidth, int screenW, int screenH) {
+        return PeekLayout.resolve(config.getPeekPlacement(), config.hasPeekWidth() ? config.getPeekWidth() : -1,
+                chatWidth, config.getGlobalPeekLines(), screenW, screenH);
+    }
+
+    /** Wraps the newest messages and keeps the newest {@code maxLines} wrapped lines. */
+    public static List<Component> buildLines(Font font, int textWidth, int maxLines, List<Component> messages) {
+        List<Component> wrapped = new ArrayList<>();
+        for (int i = messages.size() - 1; i >= 0 && wrapped.size() < maxLines; i--) {
+            List<Component> lines = wrapText(font, colorizeSender(messages.get(i).getString()), textWidth);
+            wrapped.addAll(0, lines);
         }
+        return new ArrayList<>(PeekLayout.tail(wrapped, maxLines));
+    }
 
-        List<Component> wrappedLines = new ArrayList<>();
-        for (Component msg : coloredMessages) {
-            List<Component> wrapped = wrapText(textRenderer, msg, textWidth);
-            wrappedLines.addAll(wrapped);
-        }
-
-        int totalLines = wrappedLines.size();
-        int height = PADDING * 2 + HEADER_GAP + LINE_HEIGHT * (totalLines + 1);
-
-        int x;
-        int y;
-        if (config.hasPeekPosition()) {
-            x = config.getPeekX();
-            y = config.getPeekY();
-        } else {
-            int screenHeight = context.guiHeight();
-            x = ChatLayoutMath.getAutoPeekX();
-            y = ChatLayoutMath.getAutoPeekY(screenHeight, height);
-        }
-
-        int bgColor = (alpha << 24);
-        context.fill(x, y, x + chatWidth, y + height, bgColor);
+    /** Draws the box with a fixed rectangle; the header takes the first row, lines fill from the top. */
+    public static void draw(GuiGraphicsExtractor context, Font font, PeekLayout.Rect rect, List<Component> lines,
+                            int alpha, int textAlpha) {
+        context.fill(rect.x(), rect.y(), rect.x() + rect.w(), rect.y() + rect.h(), alpha << 24);
 
         int headerColor = (textAlpha << 24) | (HEADER_COLOR & 0x00FFFFFF);
-        context.text(textRenderer, "Global", x + PADDING, y + PADDING, headerColor, true);
+        context.text(font, "Global", rect.x() + PADDING, rect.y() + PADDING, headerColor, true);
 
         int textColor = (textAlpha << 24) | (TEXT_COLOR & 0x00FFFFFF);
-        int textY = y + PADDING + LINE_HEIGHT + HEADER_GAP;
-        for (Component line : wrappedLines) {
-            context.text(textRenderer, line, x + PADDING, textY, textColor, true);
+        int textY = rect.y() + PADDING + LINE_HEIGHT + HEADER_GAP;
+        for (Component line : lines) {
+            context.text(font, line, rect.x() + PADDING, textY, textColor, true);
             textY += LINE_HEIGHT;
         }
     }
 
-    private static Component colorizeSender(String text) {
+    public static Component colorizeSender(String text) {
         Matcher matcher = SENDER_PATTERN.matcher(text);
         if (!matcher.find()) {
             return Component.literal(text);
@@ -154,7 +146,7 @@ public final class GlobalPeekOverlay {
         return result;
     }
 
-    private static List<Component> wrapText(Font textRenderer, Component text, int maxWidth) {
+    public static List<Component> wrapText(Font textRenderer, Component text, int maxWidth) {
         List<Component> lines = new ArrayList<>();
         String str = text.getString();
 

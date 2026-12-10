@@ -40,4 +40,44 @@ class ChatTabsConfigTest {
         assertEquals("default", config.profileForAddress("other.server").getName());
         assertEquals("default", config.profileForAddress(null).getName());
     }
+
+    @Test
+    void legacyAbsolutePeekIsMigratedWithoutAJump() {
+        ChatTabsConfig config = GSON.fromJson(
+                "{\"peekX\": 40, \"peekY\": 150, \"peekWidth\": 170, \"globalPeekLines\": 4}", ChatTabsConfig.class);
+        assertTrue(config.migrateLegacyPeek(640, 360, 200));
+        com.chattabs.ui.PeekLayout.Rect r = com.chattabs.ui.PeekLayout.resolve(
+                config.getPeekPlacement(), config.hasPeekWidth() ? config.getPeekWidth() : -1, 200, 4, 640, 360);
+        assertEquals(40, r.x());
+        assertEquals(150, r.y());
+        assertEquals(170, r.w());
+        assertFalse(config.migrateLegacyPeek(640, 360, 200), "second run changes nothing");
+    }
+
+    @Test
+    void legacyWidthEqualToChatWidthGoesBackToFollowing() {
+        ChatTabsConfig config = GSON.fromJson("{\"peekX\": 4, \"peekY\": 10, \"peekWidth\": 200}", ChatTabsConfig.class);
+        config.migrateLegacyPeek(640, 360, 200);
+        assertFalse(config.hasPeekWidth());
+    }
+
+    @Test
+    void resetPeekPositionRestoresDefaultAndKeepsLines() {
+        ChatTabsConfig config = GSON.fromJson("{\"peekX\": 40, \"peekY\": 150, \"peekWidth\": 170, \"globalPeekLines\": 7}", ChatTabsConfig.class);
+        config.migrateLegacyPeek(640, 360, 200);
+        config.resetPeekPosition();
+        assertFalse(config.hasPeekPlacement());
+        assertFalse(config.hasPeekWidth());
+        assertEquals(com.chattabs.ui.PeekLayout.DEFAULT, config.getPeekPlacement());
+        assertEquals(7, config.getGlobalPeekLines());
+        assertFalse(config.migrateLegacyPeek(640, 360, 200), "legacy x/y must not come back");
+    }
+
+    @Test
+    void savedPlacementSurvivesAJsonRoundTrip() {
+        ChatTabsConfig config = GSON.fromJson("{}", ChatTabsConfig.class);
+        config.setPeekPlacement(new com.chattabs.ui.PeekLayout.Placement(com.chattabs.ui.PeekLayout.Anchor.TOP_RIGHT, 9, 21));
+        ChatTabsConfig back = GSON.fromJson(GSON.toJson(config), ChatTabsConfig.class);
+        assertEquals(config.getPeekPlacement(), back.getPeekPlacement());
+    }
 }

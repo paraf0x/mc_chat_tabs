@@ -2,6 +2,7 @@ package com.chattabs.tab;
 
 import com.chattabs.ChatHudAccessor;
 import com.chattabs.ChatTabsConfig;
+import com.chattabs.ui.PeekLayout;
 import com.chattabs.chat.ChatMessage;
 import com.chattabs.chat.ChatParser;
 import com.chattabs.chat.MessageKind;
@@ -442,7 +443,7 @@ public class TabManager {
         String raw = CHAT_HEADS_PATTERN.matcher(message.getString()).replaceAll("").trim();
         String display = raw.replaceFirst("^" + Pattern.quote(definition.getTag()) + "\\s*", "");
 
-        int maxMessages = Math.max(1, ChatTabsConfig.getInstance().getGlobalPeekLines());
+        int maxMessages = PeekLayout.MAX_LINES; // enough for the tallest box, so raising the line count shows history at once
         globalPeekMessages.add(Component.literal(display));
         while (globalPeekMessages.size() > maxMessages) {
             globalPeekMessages.remove(0);

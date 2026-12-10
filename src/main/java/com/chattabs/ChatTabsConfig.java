@@ -1,6 +1,7 @@
 package com.chattabs;
 
 import com.chattabs.config.ServerProfile;
+import com.chattabs.ui.PeekLayout;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
@@ -21,10 +22,14 @@ public class ChatTabsConfig {
 
     private int idleSwitchSeconds = -1;
     private boolean globalPeekEnabled = true;
-    private int globalPeekLines = 4;
-    private int peekX = -1;      // -1 = auto
-    private int peekY = -1;      // -1 = auto
-    private int peekWidth = -1;  // -1 = auto (match chat width)
+    public static final int DEFAULT_PEEK_LINES = 4;
+    private int globalPeekLines = DEFAULT_PEEK_LINES;
+    private int peekX = -1;      // legacy absolute position (before 1.7.3); migrated to the anchor form on first use
+    private int peekY = -1;      // legacy
+    private PeekLayout.Anchor peekAnchor;  // null = default spot
+    private int peekOffsetX;     // distance from the anchored left/right screen edge
+    private int peekOffsetY;     // distance from the anchored top/bottom screen edge
+    private int peekWidth = -1;  // -1 = follow the vanilla chat width
     private int chatOffsetX = 0;
     private int chatOffsetY = 0;
     private ChatMode chatMode = ChatMode.FILTERED;
@@ -62,19 +67,11 @@ public class ChatTabsConfig {
     }
 
     public int getGlobalPeekLines() {
-        return Math.max(1, globalPeekLines);
+        return PeekLayout.clampLines(globalPeekLines);
     }
 
     public void setGlobalPeekLines(int globalPeekLines) {
-        this.globalPeekLines = Math.max(1, globalPeekLines);
-    }
-
-    public int getPeekX() {
-        return peekX;
-    }
-
-    public int getPeekY() {
-        return peekY;
+        this.globalPeekLines = PeekLayout.clampLines(globalPeekLines);
     }
 
     public int getPeekWidth() {
@@ -85,23 +82,57 @@ public class ChatTabsConfig {
         return peekWidth > 0;
     }
 
-    public void setPeekPosition(int x, int y) {
-        this.peekX = x;
-        this.peekY = y;
-    }
-
     public void setPeekWidth(int width) {
-        this.peekWidth = Math.max(60, width);
+        this.peekWidth = Math.max(PeekLayout.MIN_WIDTH, width);
     }
 
-    public void resetPeekPosition() {
-        this.peekX = -1;
-        this.peekY = -1;
+    public void clearPeekWidth() {
         this.peekWidth = -1;
     }
 
-    public boolean hasPeekPosition() {
-        return peekX >= 0 && peekY >= 0;
+    public boolean hasPeekPlacement() {
+        return peekAnchor != null;
+    }
+
+    public PeekLayout.Placement getPeekPlacement() {
+        return peekAnchor == null ? PeekLayout.DEFAULT
+                : new PeekLayout.Placement(peekAnchor, Math.max(0, peekOffsetX), Math.max(0, peekOffsetY));
+    }
+
+    public void setPeekPlacement(PeekLayout.Placement placement) {
+        this.peekAnchor = placement.anchor();
+        this.peekOffsetX = placement.offsetX();
+        this.peekOffsetY = placement.offsetY();
+        this.peekX = -1;
+        this.peekY = -1;
+    }
+
+    /** Back to the default spot, vanilla chat width and no legacy position. Line count is kept. */
+    public void resetPeekPosition() {
+        this.peekX = -1;
+        this.peekY = -1;
+        this.peekAnchor = null;
+        this.peekOffsetX = 0;
+        this.peekOffsetY = 0;
+        this.peekWidth = -1;
+    }
+
+    /**
+     * Converts a pre-1.7.3 absolute position into the anchor form at the given GUI size, so the box
+     * does not jump. A saved width equal to the current chat width goes back to following it.
+     *
+     * @return true when the config changed and should be saved
+     */
+    public boolean migrateLegacyPeek(int screenW, int screenH, int chatWidth) {
+        if (peekAnchor != null || peekX < 0 || peekY < 0) {
+            return false;
+        }
+        setPeekPlacement(PeekLayout.migrateLegacy(peekX, peekY, peekWidth, chatWidth,
+                getGlobalPeekLines(), screenW, screenH));
+        if (peekWidth == chatWidth) {
+            peekWidth = -1;
+        }
+        return true;
     }
 
     public int getChatOffsetX() {
@@ -198,13 +229,13 @@ public class ChatTabsConfig {
     /** Brings the config into a valid state; returns true when something changed. */
     public boolean normalize() {
         boolean changed = false;
-        int clampedLines = Math.max(1, globalPeekLines);
+        int clampedLines = PeekLayout.clampLines(globalPeekLines);
         if (clampedLines != globalPeekLines) {
             globalPeekLines = clampedLines;
             changed = true;
         }
-        if (peekWidth != -1 && peekWidth < 60) {
-            peekWidth = 60;
+        if (peekWidth != -1 && peekWidth < PeekLayout.MIN_WIDTH) {
+            peekWidth = PeekLayout.MIN_WIDTH;
             changed = true;
         }
         if (chatMode == null) {

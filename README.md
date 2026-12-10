@@ -49,12 +49,25 @@ Client-side settings command:
 - `/chattabs peek` — show global peek status and line count
 - `/chattabs peek on|off` — enable/disable global peek overlay
 - `/chattabs peek lines <count>` — set peek lines (1-10)
-- `/chattabs peek position` — open draggable layout screen
-- `/chattabs peek reset` — reset peek position/width to auto
-- `/chattabs layout` — open layout screen for chat offset + peek placement
-- `/chattabs layout reset` — reset chat offset and peek layout defaults
+- `/chattabs peek position` — open the layout editor
+- `/chattabs peek reset` — reset peek position and width (line count stays)
+- `/chattabs layout` — open the layout editor for chat offset and peek box
+- `/chattabs layout reset` — reset chat offset, peek box and peek line count
 
 The setting is stored in `config/chattabs.json`.
+
+### Layout editor
+
+`/chattabs layout` shows the Global Peek box and the chat box as the game draws them.
+
+- Drag a box to move it. Drag the right edge, the bottom edge or the corner of the yellow box to set its width and its number of lines (1-10).
+- The peek box keeps its size whatever the messages. It shows the newest lines that fit, and the edge it is anchored to never moves. The box is anchored to the nearest screen corner when you let go, so it stays in place when the GUI scale or window size changes.
+- The width follows the vanilla chat width until you resize it.
+- The chat box shows both extents: the open chat (faint, taller) and the closed chat (solid). Both share the bottom edge, as in vanilla.
+- Links in the moved chat stay clickable where the text is drawn.
+- `R` resets everything and saves at once. `Esc` saves and closes.
+
+Configs from 1.7.2 and earlier keep their peek position; it is converted on first use.
 
 ## Building
 
